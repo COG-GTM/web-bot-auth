@@ -33,6 +33,7 @@ import {
 import { generateDebugHTML } from "./debug-html";
 import { invalidHTML, neutralHTML, validHTML } from "./index-html";
 import { proxyDirectoryRequest } from "./proxy-directory";
+import { fetchPublicJSON } from "./safe-fetch";
 import jwk from "../../rfc9421-keys/ed25519.json" assert { type: "json" };
 import { Ed25519Signer } from "web-bot-auth/crypto";
 
@@ -132,35 +133,30 @@ function registryResponse(env: Env): Response {
 	return new Response(registry, { headers: { "content-type": "text/plain" } });
 }
 
-async function fetchJSON(url: string): Promise<unknown> {
-	const response = await fetch(url);
-	if (!response.ok) {
-		throw new Error(`failed to fetch ${url}: ${response.status}`);
-	}
-	return response.json();
-}
-
 async function fetchDirectory(entry: SignatureAgentEntry): Promise<Directory> {
 	if (entry.type === "directory") {
 		const origin = new URL(entry.uri).origin;
 		const directoryURL = `${origin}${HTTP_MESSAGE_SIGNATURES_DIRECTORY}`;
 		console.log(`Fetching Signature-Agent directory from: ${directoryURL}`);
-		return directoryFromUnknown(await fetchJSON(directoryURL));
+		return directoryFromUnknown(await fetchPublicJSON(directoryURL));
 	}
 
 	if (entry.type === "jwks_uri") {
 		console.log(`Fetching Signature-Agent JWKS from: ${entry.uri}`);
-		return directoryFromUnknown(await fetchJSON(entry.uri));
+		return directoryFromUnknown(await fetchPublicJSON(entry.uri));
 	}
 
-	const card = parseSignatureAgentCard(await fetchJSON(entry.uri), entry.uri);
+	const card = parseSignatureAgentCard(
+		await fetchPublicJSON(entry.uri),
+		entry.uri
+	);
 	if (card.jwks !== undefined) {
 		return { keys: card.jwks.keys, purpose: "" };
 	}
 	if (card.jwks_uri === undefined) {
 		throw new Error("signature agent card must contain jwks or jwks_uri");
 	}
-	return directoryFromUnknown(await fetchJSON(card.jwks_uri));
+	return directoryFromUnknown(await fetchPublicJSON(card.jwks_uri));
 }
 
 async function getSigner(): Promise<Signer> {

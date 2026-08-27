@@ -217,6 +217,55 @@ describe("registry draft endpoints", () => {
 	});
 });
 
+describe("verify path", () => {
+	async function fetchVerify(signatureAgent: string): Promise<Response> {
+		const request = new IncomingRequest(`${sampleURL}/v0/api/verify`, {
+			headers: {
+				Signature: "sig1=:AA==:",
+				"Signature-Agent": signatureAgent,
+			},
+		});
+		const ctx = createExecutionContext();
+		const response = await worker.fetch(request, env, ctx);
+		await waitOnExecutionContext(ctx);
+		return response;
+	}
+
+	it.each([
+		' sig1="http://169.254.169.254";type=directory',
+		' sig1="https://127.0.0.1";type=directory',
+		' sig1="https://example.com:8443";type=directory',
+	])("rejects unsafe Signature-Agent directory %s", async (signatureAgent) => {
+		const fetch = vi.fn();
+		vi.stubGlobal("fetch", fetch);
+
+		const response = await fetchVerify(signatureAgent.trim());
+
+		expect(await response.text()).toMatch(/^invalid/);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("fetches an allowed external Signature-Agent directory safely", async () => {
+		const fetch = vi.fn(() =>
+			Promise.resolve(Response.json({ keys: [{}], purpose: "" }))
+		);
+		vi.stubGlobal("fetch", fetch);
+
+		const response = await fetchVerify(
+			'sig1="https://agent.example";type=directory'
+		);
+
+		expect(await response.text()).toMatch(/^invalid/);
+		expect(fetch).toHaveBeenCalledWith(
+			"https://agent.example/.well-known/http-message-signatures-directory",
+			{
+				redirect: "manual",
+				signal: expect.any(AbortSignal),
+			}
+		);
+	});
+});
+
 describe("/v0/api/proxy-directory endpoint", () => {
 	it("rejects non-POST requests", async () => {
 		const request = new IncomingRequest(proxyURL, {

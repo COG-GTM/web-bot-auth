@@ -13,9 +13,12 @@
 // limitations under the License.
 
 import { HTTP_MESSAGE_SIGNATURES_DIRECTORY } from "web-bot-auth";
-
-const DIRECTORY_FETCH_TIMEOUT_MS = 5_000;
-const DIRECTORY_RESPONSE_MAX_BYTES = 64_000;
+import {
+	DIRECTORY_FETCH_TIMEOUT_MS,
+	DIRECTORY_RESPONSE_MAX_BYTES,
+	readTextWithLimit,
+	validatePublicHTTPSURL,
+} from "./safe-fetch";
 const TURNSTILE_VERIFY_URL =
 	"https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
@@ -78,55 +81,16 @@ async function validateTurnstile(
 }
 
 function validateDirectoryURL(url: string): URL | string {
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		return "URL must be valid";
+	const parsed = validatePublicHTTPSURL(url, "Directory URL");
+	if (typeof parsed === "string") {
+		return parsed;
 	}
 
-	if (parsed.protocol !== "https:") {
-		return 'Directory URL must use "https:"';
-	}
-	if (parsed.username !== "" || parsed.password !== "") {
-		return "Directory URL must not include credentials";
-	}
-	if (parsed.port !== "") {
-		return "Directory URL must not use a custom port";
-	}
 	if (!parsed.pathname.endsWith(HTTP_MESSAGE_SIGNATURES_DIRECTORY)) {
 		return `Directory URL path must end with ${HTTP_MESSAGE_SIGNATURES_DIRECTORY}`;
 	}
 
 	return parsed;
-}
-
-async function readTextWithLimit(
-	response: Response,
-	byteLimit: number
-): Promise<string> {
-	if (response.body === null) {
-		return "";
-	}
-
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let bytesRead = 0;
-	let text = "";
-
-	while (true) {
-		const result = await reader.read();
-		if (result.done) {
-			return text + decoder.decode();
-		}
-
-		bytesRead += result.value.byteLength;
-		if (bytesRead > byteLimit) {
-			await reader.cancel();
-			throw new Error("Directory response is too large");
-		}
-		text += decoder.decode(result.value, { stream: true });
-	}
 }
 
 export async function proxyDirectoryRequest(
